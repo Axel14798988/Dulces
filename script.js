@@ -159,6 +159,7 @@ const state = {
   cart: readStoredArray("dulceriaTereCart"),
   favorites: readStoredArray("dulceriaTereFavorites"),
   fulfillment: localStorage.getItem("dulceriaTereFulfillment") || "delivery",
+  payment: localStorage.getItem("dulceriaTerePayment") || "whatsapp",
   selectedProduct: null
 };
 
@@ -179,6 +180,20 @@ const elements = {
   clearCart: document.querySelector("#clearCart"),
   whatsappOrder: document.querySelector("#whatsappOrder"),
   fulfillmentOptions: document.querySelector(".fulfillment-options"),
+  paymentOptions: document.querySelector("#paymentOptions"),
+  paymentForm: document.querySelector("#paymentForm"),
+  cardFields: document.querySelector("#cardFields"),
+  cardNumber: document.querySelector("#cardNumber"),
+  cardHolder: document.querySelector("#cardHolder"),
+  cardExpiry: document.querySelector("#cardExpiry"),
+  cardCvv: document.querySelector("#cardCvv"),
+  walletFields: document.querySelector("#walletFields"),
+  walletEmail: document.querySelector("#walletEmail"),
+  walletHint: document.querySelector("#walletHint"),
+  oxxoFields: document.querySelector("#oxxoFields"),
+  oxxoReference: document.querySelector("#oxxoReference"),
+  paymentError: document.querySelector("#paymentError"),
+  paymentStatus: document.querySelector("#paymentStatus"),
   themeToggle: document.querySelector("#themeToggle"),
   openBestSellers: document.querySelector("#openBestSellers"),
   brandMark: document.querySelector(".brand-mark"),
@@ -205,6 +220,116 @@ function saveState() {
   localStorage.setItem("dulceriaTereCart", JSON.stringify(state.cart));
   localStorage.setItem("dulceriaTereFavorites", JSON.stringify(state.favorites));
   localStorage.setItem("dulceriaTereFulfillment", state.fulfillment);
+  localStorage.setItem("dulceriaTerePayment", state.payment);
+}
+
+// ===== PASARELA DE PAGOS (Mock - listo para Stripe/MercadoPago real) =====
+const MockPaymentGateway = {
+  isLuhnValid(number) {
+    const num = String(number).replace(/\s|-/g, "");
+    if (!/^\d{13,19}$/.test(num)) return false;
+    let sum = 0, alt = false;
+    for (let i = num.length - 1; i >= 0; i--) {
+      let n = parseInt(num[i], 10);
+      if (alt) { n *= 2; if (n > 9) n -= 9; }
+      sum += n;
+      alt = !alt;
+    }
+    return sum % 10 === 0;
+  },
+  validateCard({ number, holder, expiry, cvv }) {
+    const num = String(number).replace(/\s|-/g, "");
+    if (!num || num.length < 13) return "Número de tarjeta incompleto";
+    if (!MockPaymentGateway.isLuhnValid(num)) return "Número de tarjeta inválido (Luhn)";
+    if (!holder || holder.trim().length < 3) return "Titular requerido";
+    if (!/^\d{2}\/\d{2}$/.test(expiry)) return "Fecha debe ser MM/AA";
+    const [mm, yy] = expiry.split("/").map(Number);
+    if (mm < 1 || mm > 12) return "Mes inválido";
+    if (yy < 25 || yy > 35) return "Tarjeta expirada o fecha muy lejana";
+    if (!/^\d{3,4}$/.test(cvv)) return "CVV debe tener 3-4 dígitos";
+    return null;
+  },
+  async process({ amount, method, card, email }) {
+    if (amount <= 0) throw new Error("Monto inválido");
+    if (method === "card") {
+      const err = MockPaymentGateway.validateCard(card);
+      if (err) throw new Error(err);
+    }
+    if ((method === "mercado" || method === "paypal") && (!email || !email.includes("@"))) {
+      throw new Error("Email requerido para " + (method === "mercado" ? "Mercado Pago" : "PayPal"));
+    }
+    // Simula latencia 1.2s + 5% fallo
+    await new Promise(r => setTimeout(r, 1200 + Math.random() * 600));
+    if (Math.random() < 0.05) throw new Error("Fondos insuficientes o error de red. Intenta de nuevo.");
+    const tx = method === "oxxo" ? `OXXO-${Math.floor(100000+Math.random()*899999)}-${Math.floor(100000+Math.random()*899999)}`
+      : method === "card" ? `txn_${Date.now()}_${String(card.number).slice(-4)}`
+      : `${method}_${Date.now()}`;
+    return { transactionId: tx, reference: method === "card" ? `Aprobado • terminación ${String(card.number).slice(-4)}` : tx };
+  },
+  generateOxxoRef() {
+    return `${Math.floor(1000+Math.random()*8999)} ${Math.floor(1000+Math.random()*8999)} ${Math.floor(1000+Math.random()*8999)}`;
+  }
+};
+
+function getPaymentAmount() {
+  return state.cart.reduce((total, item) => {
+    const p = products.find(x => x.id === item.id);
+    return total + (p ? p.price * item.quantity : 0);
+  }, 0);
+}
+
+function updatePaymentForm() {
+  const method = state.payment;
+  const hasItems = state.cart.length > 0;
+  // Mostrar formulario solo si hay carrito y método no es whatsapp
+  const showForm = hasItems && method !== "whatsapp";
+  elements.paymentForm.hidden = !showForm;
+  elements.cardFields.hidden = method !== "card";
+  elements.walletFields.hidden = !(method === "mercado" || method === "paypal");
+  elements.oxxoFields.hidden = method !== "oxxo";
+  if (method === "mercado") {
+    elements.walletHint.textContent = "Serás redirigido a Mercado Pago (simulado).";
+    elements.walletEmail.placeholder = "tu@email.com (Mercado Pago)";
+  } else if (method === "paypal") {
+    elements.walletHint.textContent = "Serás redirigido a PayPal (simulado).";
+    elements.walletEmail.placeholder = "tu@email.com (PayPal)";
+  }
+  if (method === "oxxo" && elements.oxxoReference) {
+    elements.oxxoReference.textContent = MockPaymentGateway.generateOxxoRef();
+  }
+  // Botón dinámico
+  const total = getPaymentAmount();
+  const labels = {
+    whatsapp: `Pedir por WhatsApp • ${currency.format(total)}`,
+    card: `Pagar ${currency.format(total)} con tarjeta`,
+    mercado: `Pagar ${currency.format(total)} con Mercado Pago`,
+    paypal: `Pagar ${currency.format(total)} con PayPal`,
+    oxxo: `Generar referencia OXXO • ${currency.format(total)}`
+  };
+  elements.whatsappOrder.textContent = hasItems ? (labels[method] || labels.whatsapp) : "Pedir por WhatsApp";
+  clearPaymentError();
+}
+
+function clearPaymentError() {
+  if (elements.paymentError) {
+    elements.paymentError.hidden = true;
+    elements.paymentError.textContent = "";
+  }
+}
+
+function showPaymentError(msg) {
+  elements.paymentError.textContent = msg;
+  elements.paymentError.hidden = false;
+}
+
+function showPaymentStatus(type, html) {
+  elements.paymentStatus.className = "payment-status " + type;
+  elements.paymentStatus.innerHTML = html;
+  elements.paymentStatus.hidden = false;
+}
+function clearPaymentStatus() {
+  elements.paymentStatus.hidden = true;
+  elements.paymentStatus.textContent = "";
 }
 
 function getCategories() {
@@ -310,6 +435,8 @@ function renderCart() {
   elements.cartCount.textContent = totalItems;
   elements.cartTotal.textContent = currency.format(totalPrice);
   elements.cartToggle.classList.toggle("has-items", totalItems > 0);
+  // Actualiza pasarela cada render
+  if (typeof updatePaymentForm === "function") updatePaymentForm();
 
   if (!state.cart.length) {
     elements.cartItems.innerHTML = `
@@ -318,6 +445,7 @@ function renderCart() {
         <p>Agrega tus dulces favoritos y arma tu pedido.</p>
       </div>
     `;
+    clearPaymentStatus();
     return;
   }
 
@@ -742,7 +870,13 @@ function buildWhatsappMessage(order) {
   Cantidad: ${item.quantity}
   Subtotal: ${currency.format(subtotal)}`;
   });
-
+  const paymentLabels = {
+    whatsapp: "WhatsApp (pago al recibir)",
+    card: `Tarjeta • ${order.paymentReference || ""}`,
+    mercado: `Mercado Pago • ${order.paymentReference || ""}`,
+    paypal: `PayPal • ${order.paymentReference || ""}`,
+    oxxo: `OXXO • Ref: ${order.paymentReference || ""}`
+  };
   const message = [
     "Hola Dulcería Tere, quiero hacer este pedido:",
     "",
@@ -750,14 +884,17 @@ function buildWhatsappMessage(order) {
     "",
     `Total estimado: ${currency.format(order.total)}`,
     `Forma de entrega: ${order.fulfillmentLabel}`,
+    `Método de pago: ${paymentLabels[order.payment] || order.payment}`,
+    order.paymentReference ? `Referencia: ${order.paymentReference}` : null,
+    order.payment === "oxxo" ? "Pagaré en OXXO en las próximas 48h" : null,
     "",
     "Pedido registrado: " + order.id
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 
   return encodeURIComponent(message);
 }
 
-function createOrder() {
+function createOrder(paymentInfo = null) {
   const items = state.cart.map(item => {
     const product = products.find(current => current.id === item.id);
     if (!product || item.quantity > product.stock) return null;
@@ -768,9 +905,11 @@ function createOrder() {
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   return {
     id: "",
-    status: "Pendiente",
+    status: paymentInfo && paymentInfo.method !== "whatsapp" ? "Pagado" : "Pendiente",
     fulfillment: state.fulfillment,
     fulfillmentLabel: getFulfillmentLabel(),
+    payment: paymentInfo ? paymentInfo.method : state.payment,
+    paymentReference: paymentInfo ? paymentInfo.reference : null,
     items,
     total,
     createdAt: new Date().toISOString()
@@ -811,30 +950,80 @@ async function sendWhatsappOrder() {
     return;
   }
 
-  const order = createOrder();
-  if (!order) {
+  const initialOrder = createOrder();
+  if (!initialOrder) {
     alert("Algún producto ya no tiene existencias suficientes. Revisa tu carrito.");
     renderCart();
     renderProducts();
     return;
   }
 
+  // ===== PASARELA: procesar pago si no es whatsapp =====
+  let paymentInfo = { method: state.payment, reference: null };
+  if (state.payment !== "whatsapp") {
+    clearPaymentError();
+    clearPaymentStatus();
+    const amount = getPaymentAmount();
+    try {
+      elements.whatsappOrder.disabled = true;
+      elements.whatsappOrder.textContent = "Procesando pago...";
+      let result;
+      if (state.payment === "card") {
+        result = await MockPaymentGateway.process({
+          amount,
+          method: "card",
+          card: {
+            number: elements.cardNumber.value.replace(/\s/g, ""),
+            holder: elements.cardHolder.value,
+            expiry: elements.cardExpiry.value,
+            cvv: elements.cardCvv.value
+          }
+        });
+      } else if (state.payment === "mercado") {
+        result = await MockPaymentGateway.process({ amount, method: "mercado", email: elements.walletEmail.value.trim() });
+      } else if (state.payment === "paypal") {
+        result = await MockPaymentGateway.process({ amount, method: "paypal", email: elements.walletEmail.value.trim() });
+      } else if (state.payment === "oxxo") {
+        result = await MockPaymentGateway.process({ amount, method: "oxxo" });
+        // usa referencia visible
+        result.reference = elements.oxxoReference.textContent || result.transactionId;
+      }
+      paymentInfo = { method: state.payment, reference: result.reference };
+      showPaymentStatus("success", `✅ Pago aprobado • ${result.reference}<br><small>Transacción: ${result.transactionId}</small>`);
+      // breve pausa para que vea el éxito
+      await new Promise(r => setTimeout(r, 900));
+    } catch (err) {
+      showPaymentError(err.message || "Error en el pago");
+      showPaymentStatus("error", `❌ ${err.message || "Error en el pago"}`);
+      elements.whatsappOrder.disabled = false;
+      updatePaymentForm();
+      return;
+    }
+  }
+
+  const order = createOrder(paymentInfo);
+
   elements.whatsappOrder.disabled = true;
-  elements.whatsappOrder.textContent = "Guardando pedido...";
+  elements.whatsappOrder.textContent = paymentInfo.method === "whatsapp" ? "Guardando pedido..." : "Registrando pedido pagado...";
   try {
     await saveOrderAndUpdateStock(order);
     state.cart = [];
     saveState();
     renderCart();
     renderProducts();
+    if (paymentInfo.method === "oxxo") {
+      alert(`¡Referencia OXXO generada! ${paymentInfo.reference} - Paga en 48h y enviaremos el comprobante por WhatsApp.`);
+    }
     window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${buildWhatsappMessage(order)}`, "_blank");
+    clearPaymentStatus();
   } catch (error) {
     console.warn("No se pudo guardar el pedido.", error);
     savePendingOrderLocally(order);
-    alert("No pudimos registrar el pedido en línea. Se guardó una copia en este dispositivo; intenta enviarlo nuevamente cuando tengas señal.");
+    alert("No pudimos registrar el pedido en línea. Se guardó una copia en este dispositivo; se enviará el WhatsApp igual.");
+    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${buildWhatsappMessage(order)}`, "_blank");
   } finally {
     elements.whatsappOrder.disabled = false;
-    elements.whatsappOrder.textContent = "Pedir por WhatsApp";
+    updatePaymentForm();
   }
 }
 
@@ -965,6 +1154,37 @@ function bindEvents() {
     state.fulfillment = event.target.value;
     saveState();
   });
+  // Pasarela: cambio de método de pago
+  if (elements.paymentOptions) {
+    elements.paymentOptions.addEventListener("change", event => {
+      if (event.target.name !== "payment") return;
+      state.payment = event.target.value;
+      saveState();
+      updatePaymentForm();
+      clearPaymentStatus();
+    });
+  }
+  // Formateo tarjeta
+  if (elements.cardNumber) {
+    elements.cardNumber.addEventListener("input", e => {
+      let v = e.target.value.replace(/\D/g, "").slice(0, 16);
+      // formatea 4-4-4-4
+      v = v.replace(/(.{4})/g, "$1 ").trim();
+      e.target.value = v;
+    });
+  }
+  if (elements.cardExpiry) {
+    elements.cardExpiry.addEventListener("input", e => {
+      let v = e.target.value.replace(/\D/g, "").slice(0, 4);
+      if (v.length >= 3) v = v.slice(0, 2) + "/" + v.slice(2);
+      e.target.value = v;
+    });
+  }
+  if (elements.cardCvv) {
+    elements.cardCvv.addEventListener("input", e => {
+      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
+    });
+  }
   elements.themeToggle.addEventListener("click", toggleTheme);
   elements.openBestSellers.addEventListener("click", () => {
     state.category = "Todos";
@@ -1049,7 +1269,10 @@ async function init() {
   renderCart();
   const selectedFulfillment = elements.fulfillmentOptions.querySelector(`[value="${state.fulfillment}"]`);
   if (selectedFulfillment) selectedFulfillment.checked = true;
+  const selectedPayment = document.querySelector(`[name="payment"][value="${state.payment}"]`);
+  if (selectedPayment) selectedPayment.checked = true;
   bindEvents();
+  updatePaymentForm();
   initParticles();
 
   const catalogWasUpdated = await loadCloudCatalog();

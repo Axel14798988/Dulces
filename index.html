@@ -97,12 +97,75 @@
             <span>Recoger en tienda</span>
           </label>
         </fieldset>
+
+        <!-- Pasarela de pagos -->
+        <fieldset class="payment-options" id="paymentOptions">
+          <legend>¿Cómo quieres pagar?</legend>
+          <label>
+            <input type="radio" name="payment" value="whatsapp" checked>
+            <span>💬 WhatsApp (pago al recibir)</span>
+          </label>
+          <label>
+            <input type="radio" name="payment" value="card">
+            <span>💳 Tarjeta crédito/débito</span>
+          </label>
+          <label>
+            <input type="radio" name="payment" value="mercado">
+            <span>💙 Mercado Pago</span>
+          </label>
+          <label>
+            <input type="radio" name="payment" value="paypal">
+            <span>🅿️ PayPal</span>
+          </label>
+          <label>
+            <input type="radio" name="payment" value="oxxo">
+            <span>🏪 OXXO (referencia)</span>
+          </label>
+        </fieldset>
+
+        <div class="payment-form" id="paymentForm" hidden>
+          <!-- Tarjeta -->
+          <div id="cardFields" hidden>
+            <label>Número de tarjeta
+              <input type="text" id="cardNumber" inputmode="numeric" autocomplete="cc-number" placeholder="4242 4242 4242 4242" maxlength="19">
+            </label>
+            <label>Titular
+              <input type="text" id="cardHolder" autocomplete="cc-name" placeholder="Como aparece en la tarjeta">
+            </label>
+            <div class="split-fields">
+              <label>MM/AA
+                <input type="text" id="cardExpiry" inputmode="numeric" placeholder="12/30" maxlength="5">
+              </label>
+              <label>CVV
+                <input type="text" id="cardCvv" inputmode="numeric" placeholder="123" maxlength="4">
+              </label>
+            </div>
+            <small class="hint">Prueba: 4242424242424242 • 12/30 • 123</small>
+          </div>
+          <!-- Wallet -->
+          <div id="walletFields" hidden>
+            <label>Email de tu cuenta
+              <input type="email" id="walletEmail" placeholder="tu@email.com">
+            </label>
+            <small class="hint" id="walletHint">Serás redirigido (simulado).</small>
+          </div>
+          <!-- OXXO -->
+          <div id="oxxoFields" hidden>
+            <p class="hint">Se generará referencia de 14 dígitos. Paga en cualquier OXXO en 48h.</p>
+            <strong id="oxxoReference" class="oxxo-ref"></strong>
+          </div>
+          <p class="payment-error" id="paymentError" hidden></p>
+        </div>
+
+        <div class="payment-status" id="paymentStatus" hidden></div>
+
         <div class="cart-total">
           <span>Total</span>
           <strong id="cartTotal">$0.00</strong>
         </div>
         <button class="primary-button full" id="whatsappOrder" type="button">Pedir por WhatsApp</button>
         <button class="secondary-button full" id="clearCart" type="button">Vaciar carrito</button>
+        <p class="secure-note">🔒 Pago seguro • No guardamos tu tarjeta • Compatible Stripe / Mercado Pago en producción</p>
       </div>
     </div>
   </aside>

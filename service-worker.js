@@ -1,4 +1,4 @@
-const CACHE_NAME = "dulceria-tere-v3";
+const CACHE_NAME = "dulceria-tere-v4-pasarela";
 const APP_FILES = [
   "./",
   "./index.html",
